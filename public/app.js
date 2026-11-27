@@ -168,7 +168,7 @@
       case 'publicUrl': { const changed = d.url && d.url !== S.publicUrl; S.publicUrl = d.url; if (d.sign) S.sign = d.sign; renderLan(); if (changed) toast('🌍 Ссылка для друзей готова!'); break; }
       case 'authError':
         $('#loginErr').hidden = false; $('#loginErr').textContent = d.text; $('#loginBtn').disabled = false;
-        if (/зарегистрируйтесь/.test(d.text) && S.setAuthMode) { S.setAuthMode('reg'); $('#loginErr').hidden = false; $('#loginErr').textContent = 'Такого номера ещё нет — придумайте имя и нажмите «Зарегистрироваться»'; }
+        if (/зарегистрируйтесь/.test(d.text)) { $('#loginErr').hidden = false; $('#loginErr').innerHTML = 'Аккаунт не найден <b>на этом устройстве</b>.<br>Если вы уже играли — войдите с того телефона, где играли: аккаунт со всеми фишками восстановится, и потом будет пускать и отсюда.<br>Если вы здесь впервые — нажмите вкладку «Регистрация».'; }
         if (/уже зарегистрирован/.test(d.text) && S.setAuthMode) { S.setAuthMode('login'); $('#loginErr').hidden = false; $('#loginErr').textContent = d.text; }
         if (d.reset) { S.token = ''; store.set('token', ''); }
         S.loggedIn = false; $('#app').hidden = true; $('#login').hidden = false;
