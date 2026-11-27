@@ -139,6 +139,17 @@ function restoreFromBackup(bk, key) {
   }
   return profiles.get(key);
 }
+// Если после перезапуска кто-то по ошибке зарегистрировался заново, а потом вошёл с телефона, где лежит копия
+// старого аккаунта, — возвращаем старый аккаунт. Новый заменяем, только если в нём ещё ничего не произошло.
+function preferOldAccount(key, bk) {
+  const pr = profiles.get(key), d = bk && unsign(bk);
+  if (!pr || !d || d.key !== key || !d.pinHash) return;
+  const pristine = !(pr.stats && pr.stats.hands) && !(pr.giftsOut && pr.giftsOut.length) && !(pr.giftsIn && pr.giftsIn.length) && (pr.balance || 0) <= Wallet.START && !(pr.inPlay && Object.keys(pr.inPlay).length);
+  if (pristine && (d.created || 0) < (pr.created || 0) && ((d.stats && d.stats.hands) || d.balance !== Wallet.START)) {
+    profiles.delete(key);
+    restoreFromBackup(bk, key);
+  }
+}
 // ── фото профиля: хранится в профиле (и в его копии на устройстве), отдаётся по ссылке /photo/<id>.jpg
 const photoUrl = pr => (pr && pr.photo && pr.photoId ? '/photo/' + pr.photoId + '.jpg' : '');
 function servePhoto(url, res) {
@@ -1011,7 +1022,7 @@ const handlers = {
       const u = TG.verify(String(d.tg));
       if (!u || !u.id) return send(c, 'authError', { text: 'Не удалось войти через Telegram. Откройте игру из бота заново.' });
       key = 'tg' + u.id;
-      pr = profiles.get(key) || restoreFromBackup(d.backup, key);
+      pr = (preferOldAccount(key, d.backup), profiles.get(key) || restoreFromBackup(d.backup, key));
       if (!pr) {
         const nm = clean(((u.first_name || '') + (u.last_name ? ' ' + u.last_name[0] + '.' : '')).trim() || u.username || 'Игрок', 18);
         pr = { name: nm, avatar, salt: '', pinHash: 'tg' + u.id, tg: true, created: Date.now(), stats: blankStats() };
@@ -1020,7 +1031,7 @@ const handlers = {
     } else if (d.token) {
       const [kb] = String(d.token).split('.');
       try { key = Buffer.from(kb, 'base64url').toString('utf8'); } catch (e) { }
-      pr = profiles.get(key) || restoreFromBackup(d.backup, key);
+      pr = (preferOldAccount(key, d.backup), profiles.get(key) || restoreFromBackup(d.backup, key));
       if (!pr || d.token !== tokenFor(key, pr)) return send(c, 'authError', { text: 'Войдите заново', reset: true });
     } else if (d.phone) {
       let ph = String(d.phone).replace(/\D/g, '');
@@ -1029,7 +1040,7 @@ const handlers = {
       if (ph.length < 9 || ph.length > 15) return send(c, 'authError', { text: 'Введите правильный номер телефона' });
       if (pw.length < 4) return send(c, 'authError', { text: 'Пароль — минимум 4 символа' });
       key = 'p' + ph;
-      pr = profiles.get(key) || restoreFromBackup(d.backup, key);
+      pr = (preferOldAccount(key, d.backup), profiles.get(key) || restoreFromBackup(d.backup, key));
       if (d.register) {
         if (pr) return send(c, 'authError', { text: 'Этот номер уже зарегистрирован — войдите' });
         const name = clean(d.name, 18);
@@ -1038,7 +1049,7 @@ const handlers = {
         pr = { name, phone: '+' + ph, avatar, salt, pinHash: hashPin(pw, salt), created: Date.now(), balance: Wallet.START, stats: blankStats() };
         profiles.set(key, pr); saveProfiles();
       } else {
-        if (!pr) return send(c, 'authError', { text: 'Номер не найден — зарегистрируйтесь' });
+        if (!pr) return send(c, 'authError', { text: 'Номер не найден — зарегистрируйтесь', notFound: true });
         if (hashPin(pw, pr.salt) !== pr.pinHash) return send(c, 'authError', { text: 'Неверный пароль' });
       }
     } else return send(c, 'authError', { text: 'Введите номер телефона и пароль' });
@@ -1071,7 +1082,7 @@ const handlers = {
     t.push(now); resetTries.set(tk, t);
     const pw = String(d.password || '');
     if (pw.length < 4) return send(c, 'resetResult', { ok: false, text: 'Новый пароль — минимум 4 символа' });
-    const pr = profiles.get(key) || restoreFromBackup(d.backup, key);
+    const pr = (preferOldAccount(key, d.backup), profiles.get(key) || restoreFromBackup(d.backup, key));
     if (!pr) return send(c, 'resetResult', { ok: false, text: 'Номер не найден' });
     if (!pr.rc || normCode(d.code) !== normCode(pr.rc)) return send(c, 'resetResult', { ok: false, text: 'Неверный код восстановления' });
     pr.salt = crypto.randomBytes(8).toString('hex'); pr.pinHash = hashPin(pw, pr.salt); pr.rc = genCode();   // старый код больше не работает
