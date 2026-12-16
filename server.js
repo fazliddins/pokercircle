@@ -79,11 +79,11 @@ function ipOf(req) {
 function send(c, t, d) { if (c && c.open) c.send(JSON.stringify({ t, d })); }
 function onlineUsers() {
   const seen = new Map();
-  for (const c of clients) if (c.user) seen.set(c.user.pid, { name: c.user.name, avatar: c.user.avatar, photo: c.user.photo || '', gid: c.user.key ? gidOf(c.user.key) : '', room: c.roomId ? (rooms.get(c.roomId) || {}).name || null : c.dkRoom && Durak ? (Durak.rooms.get(c.dkRoom) || {}).name || null : null });
+  for (const c of clients) if (c.user) seen.set(c.user.pid, { name: c.user.name, avatar: c.user.avatar, photo: c.user.photo || '', gid: c.user.key ? gidOf(c.user.key) : '', room: c.roomId ? (rooms.get(c.roomId) || {}).name || null : c.dkRoom && Durak ? (Durak.rooms.get(c.dkRoom) || {}).name || null : c.cgRoom && CG ? (CG.rooms.get(c.cgRoom) || {}).name || null : null });
   return [...seen.values()];
 }
 function broadcastLobby() {
-  const list = [...rooms.values()].map(r => r.summary()).concat(Durak ? [...Durak.rooms.values()].map(r => r.summary()) : []);
+  const list = [...rooms.values()].map(r => r.summary()).concat(Durak ? [...Durak.rooms.values()].map(r => r.summary()) : []).concat(CG ? [...CG.rooms.values()].map(r => r.summary()) : []);
   const online = onlineUsers();
   for (const c of clients) if (c.user) send(c, 'lobby', { rooms: list, online });
 }
@@ -995,6 +995,7 @@ function newRoomId() {
 function joinRoom(c, room) {
   if (c.roomId && c.roomId !== room.id) leaveRoom(c);
   if (c.dkRoom && Durak) { Durak.leave(c); send(c, 'dkLeft', { silent: true }); }
+  if (c.cgRoom && CG) { CG.leave(c); send(c, 'cgLeft', { silent: true }); }
   c.roomId = room.id;
   room.emptySince = 0;
   const i = room.seatOf(c.user.pid);
@@ -1018,7 +1019,12 @@ function leaveRoom(c) {
 // ───────────────────────── Дурак ─────────────────────────
 var Durak = require('./durak')({
   send, clients, Wallet, broadcastLobby, clean, pick, avatars: BOT_AVATARS, profiles, saveProfiles,
-  leavePoker: c => { if (c.roomId) { leaveRoom(c); send(c, 'left', { silent: true }); } }
+  leavePoker: c => { if (c.roomId) { leaveRoom(c); send(c, 'left', { silent: true }); } if (c.cgRoom && CG) { CG.leave(c); send(c, 'cgLeft', { silent: true }); } }
+});
+// ───────────────────────── 108 и Бура ─────────────────────────
+var CG = require('./cardgames')({
+  send, clients, Wallet, broadcastLobby, clean, pick, avatars: BOT_AVATARS, profiles, saveProfiles,
+  leaveOthers: c => { if (c.roomId) { leaveRoom(c); send(c, 'left', { silent: true }); } if (c.dkRoom) { Durak.leave(c); send(c, 'dkLeft', { silent: true }); } }
 });
 
 const handlers = {
@@ -1244,7 +1250,7 @@ const handlers = {
   }
 };
 
-Object.assign(handlers, Durak.handlers);
+Object.assign(handlers, Durak.handlers, CG.handlers);
 WS.attach(server, (c, req) => {
   c.ip = ipOf(req);
   clients.add(c);
@@ -1258,6 +1264,7 @@ WS.attach(server, (c, req) => {
   c.on('close', () => {
     clients.delete(c);
     try { Durak.onClose(c); } catch (e) { console.error(e); }
+    try { CG.onClose(c); } catch (e) { console.error(e); }
     if (c.user && c.roomId) {
       const r = rooms.get(c.roomId);
       const stillHere = [...clients].some(x => x.user && x.user.pid === c.user.pid && x.roomId === c.roomId);
