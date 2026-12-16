@@ -6,7 +6,7 @@
   <title>PokerCircle — покер с друзьями</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Montserrat:wght@600;700;800&family=Oswald:wght@500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=19">
+  <link rel="stylesheet" href="style.css?v=20">
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="manifest" href="manifest.json">
@@ -85,6 +85,8 @@
       <div class="panel leftnav">
         <button class="create" id="createBtn"><i class="plus">+</i><span>Создать комнату</span></button>
         <button id="durakBtn"><i class="plus" style="background:none;font-size:18px">🃏</i><span>Дурак</span></button>
+        <button id="g108Btn"><i class="plus" style="background:none;font-size:15px;font-weight:800;color:var(--gold2)">108</i><span>108</span></button>
+        <button id="buraBtn"><i class="plus" style="background:none;font-size:18px">🎴</i><span>Бура</span></button>
         <button id="quickBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><span>Быстрая игра</span></button>
         <button id="privateBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Приватная комната</span></button>
         <button id="tourBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg><span>Турниры</span></button>
@@ -111,6 +113,8 @@
                 <button class="btn btn-gold" id="heroCreate">＋ Создать комнату</button>
                 <button class="btn btn-blue" id="heroQuick">⚡ Быстрая игра</button>
                 <button class="btn btn-ghost" id="heroDurak">🃏 Дурак</button>
+                <button class="btn btn-ghost" id="hero108">108</button>
+                <button class="btn btn-ghost" id="heroBura">🎴 Бура</button>
                 <button class="btn btn-ghost" id="heroJoin">🔒 Войти по номеру стола</button>
                 <button class="btn btn-ghost" id="installBtn" hidden>📲 Установить приложение</button>
               </div>
@@ -179,6 +183,31 @@
         </div>
       </section>
 
+      <section class="view" id="view-cg" hidden>
+        <div class="dk-top">
+          <button class="btn btn-dark" id="cgLeave">← Выйти</button>
+          <button class="btn btn-dark" id="cgInvite">🔗<span class="tt"> Пригласить</span></button>
+          <button class="btn btn-dark" id="cgSitBtn" hidden>Сесть</button>
+          <button class="btn btn-dark" id="cgStandBtn" hidden>Встать</button>
+          <button class="btn btn-dark" id="cgBotsBtn" hidden>🤖<span class="tt"> Боты</span></button>
+          <button class="btn btn-dark" id="cgRulesBtn">📖<span class="tt"> Правила</span></button>
+          <div class="dk-title" id="cgTitle"></div>
+        </div>
+        <div class="dk-wrap">
+          <div class="dk-opps" id="cgOpps"></div>
+          <div class="cg-score" id="cgScore"></div>
+          <div class="dk-felt">
+            <div class="dk-deck" id="cgDeck"></div>
+            <div class="dk-table cg-table" id="cgTable"></div>
+            <div class="dk-discard" id="cgSide"></div>
+          </div>
+          <div class="dk-status" id="cgStatus"></div>
+          <div class="dk-me" id="cgMe"></div>
+          <div class="dk-hand" id="cgHand"></div>
+          <div class="dk-actions" id="cgActions"></div>
+        </div>
+      </section>
+
       <section class="view" id="view-profile" hidden><div class="profile" id="profileBox"></div></section>
       <section class="view" id="view-settings" hidden><div class="settings" id="settingsBox"></div></section>
     </main>
@@ -221,7 +250,7 @@
   <div id="modalRoot"></div>
   <div id="toasts"></div>
 
-  <script src="dealer.js?v=19"></script>
-  <script src="app.js?v=19"></script>
+  <script src="dealer.js?v=20"></script>
+  <script src="app.js?v=20"></script>
 </body>
 </html>

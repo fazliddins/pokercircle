@@ -34,7 +34,7 @@
     me: { pid: '', name: store.get('name', ''), avatar: store.get('avatar', AVATARS[2]) }, token: store.get('token', ''), backups: store.get('backups', {}), leaders: [],
     loggedIn: false, ip: '', lan: [], port: location.port || 80, rooms: [], online: [], roomId: null,
     st: null, prev: null, view: 'lobby', offset: 0, pre: null, raiseTo: 0, actKey: '',
-    dealing: null, notes: [], unread: 0, autoJoin: new URLSearchParams(location.search).get('room'), autoDk: new URLSearchParams(location.search).get('dk')
+    dealing: null, notes: [], unread: 0, autoJoin: new URLSearchParams(location.search).get('room'), autoDk: new URLSearchParams(location.search).get('dk'), autoCg: new URLSearchParams(location.search).get('g')
   };
 
   // ───────── Звуки (синтез WebAudio) ─────────
@@ -138,6 +138,7 @@
         renderLan();
         if (S.autoJoin) { send('joinRoom', { id: S.autoJoin }); S.autoJoin = null; history.replaceState(null, '', location.pathname); }
         if (S.autoDk) { send('dkJoin', { id: S.autoDk }); S.autoDk = null; history.replaceState(null, '', location.pathname); }
+        if (S.autoCg) { send('cgJoin', { id: S.autoCg }); S.autoCg = null; history.replaceState(null, '', location.pathname); }
         break;
       case 'lobby': S.rooms = d.rooms; S.online = d.online; renderLobby(); renderOnline(); break;
       case 'joined':
@@ -147,15 +148,23 @@
         $('#navTable').hidden = false;
         go('table');
         break;
-      case 'left': S.roomId = null; S.st = null; $('#navTable').hidden = !S.dk; $('#infoPanel').hidden = true; if (!d.silent) go('lobby'); break;
+      case 'left': S.roomId = null; S.st = null; $('#navTable').hidden = !S.dk && !S.cg; $('#infoPanel').hidden = true; if (!d.silent) go('lobby'); break;
       case 'dkJoined':
         S.dk = d.id; S.dkSel = null;
         $('#chatList').innerHTML = ''; (d.chat || []).forEach(addChat); $('#histList').innerHTML = '';
         $('#navTable').hidden = false; go('durak'); break;
-      case 'dkLeft': S.dk = null; S.dks = null; if (!S.roomId) $('#navTable').hidden = true; if (!d.silent) go('lobby'); break;
+      case 'dkLeft': S.dk = null; S.dks = null; if (!S.roomId && !S.cg) $('#navTable').hidden = true; if (!d.silent) go('lobby'); break;
       case 'dkState': dkState(d); break;
       case 'dkChat': addChat(d); if (S.view !== 'durak' || matchMedia('(max-width: 980px)').matches) { const cd = $('#chatDot'); if (cd && !d.system) cd.hidden = false; } break;
       case 'dkSfx': if (d.name === 'card' || d.name === 'deal') SFX.card(); else if (d.name === 'lose') SFX.fold(); break;
+      case 'cgJoined':
+        S.cg = d.id; S.cgSel = [];
+        $('#chatList').innerHTML = ''; (d.chat || []).forEach(addChat); $('#histList').innerHTML = '';
+        $('#navTable').hidden = false; go('cg'); break;
+      case 'cgLeft': S.cg = null; S.cgs = null; if (!S.roomId && !S.dk) $('#navTable').hidden = true; if (!d.silent) go('lobby'); break;
+      case 'cgState': cgState(d); break;
+      case 'cgChat': addChat(d); if (S.view !== 'cg' || matchMedia('(max-width: 980px)').matches) { const cd = $('#chatDot'); if (cd && !d.system) cd.hidden = false; } break;
+      case 'cgSfx': if (d.name === 'card' || d.name === 'deal') SFX.card(); break;
       case 'state': onState(d); break;
       case 'chat': addChat(d); if (!d.dealer && !d.system && !$('#rightcol').classList.contains('open')) $('#chatDot').hidden = false; if (S.view !== 'table' && !d.dealer && !d.system) note(`💬 ${d.from}: ${d.text}`); break;
       case 'dealer': Dealer.say(d.text, d.kind, d.voice); break;
@@ -278,21 +287,23 @@
   // ───────── Навигация ─────────
   function go(v) {
     if (v === 'rooms') { go('lobby'); setTimeout(() => $('#roomsAnchor').scrollIntoView({ behavior: 'smooth' }), 50); return; }
-    if (v === 'table' && !S.roomId) v = S.dk ? 'durak' : 'lobby';
+    if (v === 'table' && !S.roomId) v = S.dk ? 'durak' : S.cg ? 'cg' : 'lobby';
     if (v === 'durak' && !S.dk) v = 'lobby';
+    if (v === 'cg' && !S.cg) v = 'lobby';
     S.view = v;
-    document.body.classList.toggle('on-table', v === 'table' || v === 'durak');
+    document.body.classList.toggle('on-table', v === 'table' || v === 'durak' || v === 'cg');
     $$('.view').forEach(x => (x.hidden = x.id !== 'view-' + v));
     $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.go === v));
     $('#userMenu').hidden = true;
     if (v === 'table') { fitStage(); renderTable(); }
     if (v === 'durak') renderDurak();
+    if (v === 'cg') renderCg();
     if (v === 'profile') { send('stats'); renderProfile(); }
     if (v === 'settings') renderSettings();
     $('#infoPanel').hidden = !(S.roomId && S.st);
-    markTab(v);
-    $('#chatInputRow').style.display = S.roomId || S.dk ? '' : 'none';
-    const tab = S.roomId || S.dk ? 'chat' : 'online';
+    markTab(v === 'durak' || v === 'cg' ? 'table' : v);
+    $('#chatInputRow').style.display = S.roomId || S.dk || S.cg ? '' : 'none';
+    const tab = S.roomId || S.dk || S.cg ? 'chat' : 'online';
     if (!$(`#rtabs [data-tab="${tab}"]`).classList.contains('active')) $(`#rtabs [data-tab="${tab}"]`).click();
   }
 
@@ -339,6 +350,12 @@
     $('#roomsCount').textContent = list.length ? `${list.length} ${plural(list.length, 'стол', 'стола', 'столов')}` : '';
     if (!list.length) { $('#roomsList').innerHTML = `<div class="empty">Пока нет ни одного стола. Создайте первый и пригласите друзей!</div>`; return; }
     $('#roomsList').innerHTML = list.map(r => {
+      if (r.game === '108' || r.game === 'bura') return `<div class="room-card dk-card" data-cgroom="${r.id}" data-private="${r.isPrivate ? 1 : 0}">
+        <div class="dk-card-art">${r.game === 'bura' ? '🎴' : '<b class="g108">108</b>'}</div>
+        <h4><span>${r.isPrivate ? '🔒 ' : ''}${esc(r.name)}</span><span class="tag gold">${r.game === 'bura' ? 'Бура' : '108'}</span></h4>
+        <div class="room-meta"><span>${esc(r.variant || '')} · ${r.stake ? 'ставка ' + fmt(r.stake) : 'без ставки'}</span><span>Стол № ${r.id}</span></div>
+        <div class="room-meta" style="margin-top:6px"><span>${r.players}/${r.maxSeats} игроков${r.bots ? ` (🤖 ${r.bots})` : ''} ${r.names.length ? '· ' + esc(r.names.slice(0, 3).join(', ')) : ''}</span>${r.playing ? '<span class="tag green">идёт игра</span>' : '<span class="tag">ожидание</span>'}</div>
+      </div>`;
       if (r.game === 'durak') return `<div class="room-card dk-card" data-dkroom="${r.id}" data-private="${r.isPrivate ? 1 : 0}">
         <div class="dk-card-art">🃏</div>
         <h4><span>${r.isPrivate ? '🔒 ' : ''}${esc(r.name)}</span><span class="tag gold">Дурак</span></h4>
@@ -787,7 +804,7 @@
   }
   function sendChat() {
     const inp = $('#chatInput'); const v = inp.value.trim();
-    if (!v) return; send(S.dk && !S.roomId ? 'dkChat' : 'chat', { text: v }); inp.value = ''; $('#emojiPop').hidden = true;
+    if (!v) return; send(S.roomId ? 'chat' : S.dk ? 'dkChat' : S.cg ? 'cgChat' : 'chat', { text: v }); inp.value = ''; $('#emojiPop').hidden = true;
   }
 
   // ───────── Модальные окна ─────────
@@ -1012,6 +1029,204 @@
     if ((live && g.deadline) || st.nextAt) S.dkTick = setTimeout(() => { if (S.view === 'durak') renderDurak(); }, 1000);
   }
 
+  // ═══════════════ 108 и Бура ═══════════════
+  const CG_RULES = {
+    '108': `<p>Колода 36 карт, раздают по 4. Сдаёт тот, у кого больше очков, — он и ходит первым любой картой.</p>
+      <p>Кладут карту <b>той же масти или того же достоинства</b>. <b>Дама</b> — на любую карту, и вы заказываете масть.</p>
+      <ul><li><b>6</b> — следующий берёт 2 и пропускает ход. Можно перекрыть своей 6 — тогда следующий берёт 4, и так далее.</li>
+      <li><b>7</b> — так же, но берут по 1.</li>
+      <li><b>8</b> — покрываете сами. Нечем — тянете из колоды, пока не покроете.</li>
+      <li><b>♠К</b> — следующий берёт 4 и пропускает ход.</li>
+      <li><b>Туз</b> — следующий пропускает ход.</li>
+      <li>Нечем ходить — берёте 1 карту; не подошла — пропускаете.</li></ul>
+      <p>Кто первым избавился от карт — закончил раунд. Остальным в очки идут карты на руках: 6–10 по номиналу, В 2, Д 3, К 4, Т 11. Одна дама на руках — <b>+20</b> (♠Д +40). Закончил дамой — <b>−20</b> (♠Д −40).</p>
+      <p>Ровно <b>107</b> — очки обнуляются. <b>108</b> и больше — выбыл. Побеждает последний.</p>`,
+    bura: `<p>Колода 36 карт, по 4 карты. Козырь — открытая карта под колодой. Старшинство: <b>Т, 10, К, Д, В, 9, 8, 7, 6</b>.</p>
+      <p>Ходят <b>1–4 картами одной масти</b>. Следующий либо <b>бьёт все</b> (старшей той же масти или козырем), либо <b>сбрасывает</b> столько же карт втёмную. Взятку забирает последний, кто побил. После взятки все добирают до 4.</p>
+      <p><b>4 козыря</b> на руках — «Бура»: можно сходить без очереди.</p>
+      <p>Очки во взятках: Т 11, 10 10, К 4, Д 3, В 2 (всего 120). В конце кона штрафы: ни одного очка — <b>+6</b>, меньше 31 — <b>+4</b>, 31 и больше, но не первый — <b>+2</b>. Ничья — штрафы следующего кона удваиваются.</p>
+      <p>Кто набрал <b>12 штрафных</b> — проиграл. Вчетвером можно играть 2 на 2 (напарники сидят напротив).</p>`
+  };
+  function cgRules(type) { modal(`${head(type === 'bura' ? '🎴 Правила Буры' : '📖 Правила 108')}<div class="cg-rules">${CG_RULES[type || '108']}</div><div class="foot"><button class="btn btn-gold" data-close>Понятно</button></div>`); }
+  function cgCreateModal(type) {
+    const bura = type === 'bura';
+    const m = modal(`${head(bura ? '🎴 Новый стол — Бура' : '🃏 Новый стол — 108')}
+      <div class="field"><label>Название</label><input class="input" id="cgName" maxlength="28" value="${bura ? 'Бура' : '108'} у ${esc(S.me.name)}"></div>
+      <div class="grid2">
+        <div class="field"><label>Игроков</label><select class="select" id="cgSeats">${(bura ? [2, 3, 4] : [2, 3, 4, 5, 6]).map(v => `<option ${v === (bura ? 2 : 4) ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+        <div class="field"><label>Ставка на партию</label><select class="select" id="cgStake">${[0, 500, 1000, 2000, 5000, 10000, 25000, 50000].map(v => `<option value="${v}" ${v === 1000 ? 'selected' : ''}>${v ? fmt(v) + ' фишек' : 'Без ставки'}</option>`).join('')}</select></div>
+        <div class="field"><label>🤖 Боты</label><select class="select" id="cgBots">${[0, 1, 2, 3, 4, 5].map(v => `<option value="${v}" ${v === 1 ? 'selected' : ''}>${v ? v : 'Без ботов'}</option>`).join('')}</select></div>
+        <div class="field"><label>Пароль (необязательно)</label><input class="input" id="cgPass" maxlength="24" placeholder="Для приватного стола"></div>
+      </div>
+      ${bura ? `<div class="field" id="cgTeamsF" hidden><label>Вчетвером</label><div class="seg" id="cgTeams"><button data-v="0" class="on">Каждый за себя</button><button data-v="1">2 на 2</button></div></div>` : ''}
+      <p class="muted" style="font-size:13px">${bura ? 'Кто первым наберёт 12 штрафных — теряет ставку, остальные её делят.' : 'Побеждает последний, кто не набрал 108, — он забирает ставки всех.'} <a href="#" id="cgRulesLink">Правила</a></p>
+      <div class="foot"><button class="btn btn-ghost" data-close>Отмена</button><button class="btn btn-gold" id="cgGo">Создать стол</button></div>`);
+    let teams = false;
+    const seatsSel = m.querySelector('#cgSeats');
+    const upd = () => { const f = m.querySelector('#cgTeamsF'); if (f) f.hidden = seatsSel.value !== '4'; };
+    seatsSel.onchange = upd; upd();
+    m.querySelectorAll('#cgTeams button').forEach(b => b.onclick = () => { teams = b.dataset.v === '1'; m.querySelectorAll('#cgTeams button').forEach(x => x.classList.toggle('on', x === b)); });
+    m.querySelector('#cgRulesLink').onclick = e => { e.preventDefault(); cgRules(type); };
+    m.querySelector('#cgGo').onclick = () => {
+      send('cgCreate', { game: type, name: m.querySelector('#cgName').value, maxSeats: +seatsSel.value, stake: +m.querySelector('#cgStake').value, bots: +m.querySelector('#cgBots').value, password: m.querySelector('#cgPass').value, teams });
+      closeModal();
+    };
+  }
+  const B_STR = r => (r === 10 ? 13.5 : r), B_PTS = r => ({ 14: 11, 10: 10, 13: 4, 12: 3, 11: 2 }[r] || 0);
+  function bBeats(a, d, t) { if (d.s === a.s) return B_STR(d.r) > B_STR(a.r); return d.s === t && a.s !== t; }
+  function bBeatsAll(prev, mine, t) {
+    if (prev.length !== mine.length) return false;
+    const perm = (arr) => arr.length <= 1 ? [arr] : arr.flatMap((x, i) => perm([...arr.slice(0, i), ...arr.slice(i + 1)]).map(p => [x, ...p]));
+    return perm(mine.map((_, i) => i)).some(p => prev.every((a, j) => bBeats(a, mine[p[j]], t)));
+  }
+  function cgState(d) {
+    const prev = S.cgs; S.cgs = d; S.cgOff = d.now - Date.now();
+    const y = d.you, py = prev && prev.you;
+    if (y && y.myTurn && !(py && py.myTurn)) { SFX.turn(); if (document.hidden) note(`🃏 Ваш ход (${d.type === 'bura' ? 'Бура' : '108'})!`); }
+    if (d.game && d.game.over && !(prev && prev.game && prev.game.over && prev.game.no === d.game.no) && d.mySeat >= 0) {
+      const r = d.game.result; if (r && r.winners.includes((d.seats[d.mySeat] || {}).name)) SFX.win(); else SFX.fold();
+    }
+    // выбор карт в Буре сбрасываем, когда ход ушёл или карт уже нет
+    const keys = new Set(((y && y.hand) || []).map(dkKey));
+    S.cgSel = (S.cgSel || []).filter(k => keys.has(k));
+    if (!(y && y.myTurn)) S.cgSel = [];
+    if (!(y && y.myTurn && d.type === '108')) S.cgQueen = null;
+    if (S.view === 'cg') renderCg();
+  }
+  function cgCardTap(key) {
+    const st = S.cgs, y = st && st.you; if (!y || !st.game || st.game.over) return;
+    const c = y.hand.find(x => dkKey(x) === key); if (!c) return;
+    if (st.type === '108') {
+      if (!y.myTurn) return toast('Сейчас не ваш ход', true);
+      if (!dkHas(y.playable, c)) return toast(st.game.pending ? `Можно только перекрыть ${st.game.pending.r}-кой или взять карты` : 'Эта карта не подходит', true);
+      if (c.r === 12) { S.cgQueen = c; renderCg(); return; }
+      send('cgAct', { type: 'play', card: c }); return;
+    }
+    // Бура — выбираем несколько карт
+    const sel = S.cgSel || (S.cgSel = []);
+    const k = sel.indexOf(key);
+    if (k >= 0) sel.splice(k, 1); else {
+      if (y.canLead) { const s0 = sel[0] && y.hand.find(x => dkKey(x) === sel[0]); if (s0 && s0.s !== c.s) sel.length = 0; if (sel.length >= Math.max(1, y.maxLead)) sel.shift(); }
+      else if (y.respondK) { if (sel.length >= y.respondK) sel.shift(); }
+      else if (!y.canBura) return toast('Сейчас не ваш ход', true);
+      sel.push(key);
+    }
+    renderCg();
+  }
+  function cgActionTap(a, v) {
+    const st = S.cgs, y = st && st.you; if (!y) return;
+    const cards = (S.cgSel || []).map(k => y.hand.find(x => dkKey(x) === k)).filter(Boolean);
+    if (a === 'suit') { send('cgAct', { type: 'play', card: S.cgQueen, suit: v }); S.cgQueen = null; return; }
+    if (a === 'cancelQ') { S.cgQueen = null; renderCg(); return; }
+    if (a === 'lead') { send('cgAct', { type: 'lead', cards }); S.cgSel = []; return; }
+    if (a === 'beat' || a === 'give') { send('cgAct', { type: 'respond', mode: a, cards }); S.cgSel = []; return; }
+    send('cgAct', { type: a });
+  }
+  function renderCg() {
+    const st = S.cgs; if (!st) return;
+    const set = (sel, html) => { const el = $(sel); if (el && el._h !== html) { el._h = html; el.innerHTML = html; } };
+    const g = st.game, y = st.you, my = st.mySeat, live = g && !g.over, bura = st.type === 'bura';
+    const now = Date.now() + (st.cgOff || S.cgOff || 0);
+    set('#cgTitle', `<b>${esc(st.name)}</b><span>${bura ? 'Бура' : '108'}${st.variant ? ' · ' + esc(st.variant) : ''} · ${st.stake ? 'ставка ' + fmt(st.stake) : 'без ставки'}</span>`);
+    $('#cgSitBtn').hidden = my >= 0 || live || !st.seats.some(p => !p);
+    $('#cgStandBtn').hidden = my < 0 || live;
+    $('#cgBotsBtn').hidden = !st.isHost || live;
+    const n = st.seats.length, base = my >= 0 ? my : 0, opp = [];
+    for (let k = my >= 0 ? 1 : 0; k < n; k++) opp.push((base + k) % n);
+    const teamOf = i => (g && g.teams && g.sides ? (st.seats[i] ? (st.seats[i].side) : null) : null);
+    const myTeam = my >= 0 && st.seats[my] ? st.seats[my].side : null;
+    set('#cgOpps', opp.map(i => {
+      const p = st.seats[i];
+      if (!p) return live ? '' : `<button class="dk-seat empty" data-cgsit="${i}" ${my >= 0 ? 'disabled' : ''}><span class="ava">＋</span><small>${my >= 0 ? 'Свободно' : 'Сесть'}</small></button>`;
+      const fan = Math.min(p.count, 8); let backs = '';
+      for (let k = 0; k < fan; k++) backs += `<i class="dk-back" style="--k:${k - (fan - 1) / 2}"></i>`;
+      const mate = g && g.teams && teamOf(i) === myTeam && my >= 0;
+      const badge = p.out ? '<i class="dk-b lose">Выбыл</i>' : p.turn ? '<i class="dk-b att">Ходит</i>' : mate ? '<i class="dk-b mate">Напарник</i>' : '';
+      const sc = bura ? (p.taken ? `<i class="cg-sc">взяток: ${p.taken} карт</i>` : '') : p.score != null ? `<i class="cg-sc ${p.score >= 90 ? 'hot' : ''}">${p.score} очк.</i>` : '';
+      return `<div class="dk-seat ${p.turn ? 'is-turn' : ''} ${p.out ? 'off' : ''} ${p.connected ? '' : 'off'}">
+        <div class="dk-fan">${backs}${p.count ? `<b class="dk-cnt">${p.count}</b>` : ''}</div>
+        <span class="ava" style="background:${avBg(p.avatar)}">${avIn(p.avatar, p.photo)}</span>
+        <small>${p.dealer && live ? '🎲 ' : ''}${esc(p.name)}</small>${sc}${badge}</div>`;
+    }).join(''));
+    // счёт
+    let score = '';
+    if (g && bura && g.sideNames) score = `Штрафы (до 12): ${g.sideNames.map(x => `<span class="${x.pen >= 8 ? 'hot' : ''}">${esc(x.name)} <b>${x.pen}</b></span>`).join(' · ')}${g.mult > 1 ? ` · <span class="hot">×${g.mult}</span>` : ''}`;
+    else if (g && !bura) score = `Раунд ${g.round} · проигрыш с 108 очков`;
+    set('#cgScore', score);
+    // колода
+    if (g && bura) set('#cgDeck', `${g.trumpCard ? `<div class="dk-trump">${cardHTML(g.trumpCard)}</div>` : `<div class="dk-trump-suit ${g.trump === 'h' || g.trump === 'd' ? 'red' : ''}">${SUIT[g.trump]}</div>`}${g.deck > 1 ? `<div class="dk-pile">${cardHTML(null)}<b>${g.deck}</b></div>` : ''}<small>Козырь ${SUIT[g.trump]}</small>`);
+    else if (g) set('#cgDeck', `${g.deck ? `<div class="dk-pile solo">${cardHTML(null)}<b>${g.deck}</b></div>` : ''}<small>Колода</small>`);
+    else set('#cgDeck', '');
+    // стол
+    let table = '';
+    if (g && !bura && g.top) {
+      table = `<div class="g108-top">${cardHTML(g.top)}${g.top.r === 12 ? `<div class="g108-order ${g.suit === 'h' || g.suit === 'd' ? 'red' : ''}">заказ<b>${SUIT[g.suit]}</b></div>` : ''}</div>`;
+      if (g.pending) table += `<div class="g108-flag take">брать ${g.pending.n}</div>`;
+      if (g.cover) table += `<div class="g108-flag">кроют 8</div>`;
+    } else if (g && bura && g.trick) {
+      table = g.trick.plays.map((p, k) => {
+        const cards = Array.isArray(p.cards) ? p.cards.map(c => (p.open ? cardHTML(c) : `<div class="cg-hid">${cardHTML(c)}</div>`)).join('') : Array.from({ length: p.cards }, () => cardHTML(null)).join('');
+        return `<div class="b-play ${k === g.trick.best ? 'best' : ''} ${p.open ? '' : 'given'}"><div class="b-cards">${cards}</div><small>${esc((st.seats[p.i] || {}).name || '')}${p.lead ? (g.trick.bura ? ' · бура!' : ' · ход') : p.open ? ' · бьёт' : ' · сброс'}${k === g.trick.best ? ' 👑' : ''}</small></div>`;
+      }).join('');
+    } else if (live) table = `<div class="dk-empty">${g.turn === my ? (bura ? 'Выберите 1–4 карты одной масти' : 'Любая карта') : ''}</div>`;
+    set('#cgTable', table);
+    set('#cgSide', g && !bura && g.pile > 1 ? `<div class="dk-pile dim">${cardHTML(null)}</div><small>Сброс: ${g.pile - 1}</small>` : g && bura && y ? `<div class="cg-pts">${y.points}</div><small>ваши очки</small>` : '');
+    // статус
+    let status = '';
+    const sec = g && g.deadline ? Math.max(0, Math.ceil((g.deadline - now) / 1000)) : 0;
+    const nextIn = st.nextAt ? Math.max(0, Math.ceil((st.nextAt - now) / 1000)) : 0;
+    if (!g || g.over) {
+      const r = g && g.result;
+      if (r) status = `${esc(r.text)}${r.pays && r.pays.length ? `<br>${r.pays.map(x => `${esc(x.name)} +${fmt(x.amt)}`).join(', ')}` : ''}`;
+      if (st.nextAt) status += `${status ? '<br>' : ''}Новая партия через ${nextIn} сек`;
+      else if (!g) status = st.seats.filter(Boolean).length < 2 ? 'Ждём игроков — нужно минимум двое' : 'Ждём начала';
+    } else if (g.phase === 'between' && g.roundRes) {
+      const nr = g.nextRoundAt ? Math.max(0, Math.ceil((g.nextRoundAt - now) / 1000)) : 0;
+      if (bura) { const rr = g.roundRes; status = rr.tie ? `Ничья по очкам — штрафы следующего кона ×${g.mult}` : g.sideNames.map(x => `${esc(x.name)}: ${rr.pts[x.s]} очк.${rr.pen[x.s] ? ` <b class="hot">+${rr.pen[x.s]}</b>` : ' 👑'}`).join(' · '); }
+      else status = g.roundRes.map(x => `${esc(x.name)} ${x.win ? (x.add ? x.add : '✓') : '+' + x.add} → <b>${x.total}</b>${x.note ? ` <span class="hot">${esc(x.note)}</span>` : ''}`).join(' · ');
+      status += `<br><span class="muted">Следующий ${bura ? 'кон' : 'раунд'} через ${nr} сек</span>`;
+    } else if (g.phase === 'show' && g.last) status = `${esc((st.seats[g.last.winner] || {}).name || '')} забирает взятку${g.last.pts ? ` (+${g.last.pts})` : ''}`;
+    else if (y && y.myTurn) {
+      if (bura) status = y.canLead ? `<b>Ваш заход</b> — 1–${y.maxLead} карт одной масти · ${sec} сек` : `<b>Ваш ответ</b>: выберите ${y.respondK} карт${y.respondK === 1 ? 'у' : 'ы'} — побить или сбросить · ${sec} сек`;
+      else status = g.pending ? `<b>Вам брать ${g.pending.n}</b> — или перекройте своей ${g.pending.r}-кой · ${sec} сек` : g.cover ? `<b>Покройте восьмёрку</b>${y.playable.length ? '' : ' — нечем, тяните из колоды'} · ${sec} сек` : `<b>Ваш ход</b> · ${sec} сек`;
+    } else if (g.turn >= 0) status = `Ходит ${esc((st.seats[g.turn] || {}).name || '')}${g.pending ? ` — ему брать ${g.pending.n}` : ''}`;
+    set('#cgStatus', status);
+    const me = my >= 0 ? st.seats[my] : null;
+    set('#cgMe', me ? `<span class="ava" style="background:${avBg(me.avatar)}">${avIn(me.avatar, me.photo)}</span><b>Вы</b>${!bura && me.score != null ? `<i class="cg-sc ${me.score >= 90 ? 'hot' : ''}">${me.score} очк.</i>` : ''}${me.out ? '<i class="dk-b lose">Выбыли</i>' : me.turn ? '<i class="dk-b att">Ваш ход</i>' : ''}` : '<span class="muted">Вы смотрите. Нажмите «Сесть», чтобы играть.</span>');
+    // рука
+    const t = g && g.trump;
+    const hand = y && y.hand ? [...y.hand].sort(bura ? (a, b) => ((a.s === t) - (b.s === t)) || ('shdc'.indexOf(a.s) - 'shdc'.indexOf(b.s)) || B_STR(a.r) - B_STR(b.r) : (a, b) => ('shdc'.indexOf(a.s) - 'shdc'.indexOf(b.s)) || a.r - b.r) : [];
+    const sel = new Set(S.cgSel || []);
+    const ok = c => (bura ? !!(y && (y.myTurn || y.canBura)) : !!(y && dkHas(y.playable, c)));
+    set('#cgHand', hand.map((c, i) => `<div class="dk-hc ${ok(c) ? 'ok' : 'no'} ${sel.has(dkKey(c)) || (S.cgQueen && dkKey(S.cgQueen) === dkKey(c)) ? 'sel' : ''}" data-cgc="${dkKey(c)}" style="--i:${i - (hand.length - 1) / 2}">${cardHTML(c, '', bura && c.s === t ? 'trump' : '')}</div>`).join(''));
+    $('#cgHand').style.setProperty('--n', hand.length);
+    // кнопки
+    const btns = [];
+    if (y && live) {
+      if (!bura) {
+        if (S.cgQueen) { btns.push('<span class="muted dk-hint">Какую масть заказать?</span>'); ['s', 'h', 'd', 'c'].forEach(su => btns.push(`<button class="btn btn-dark cg-suit ${su === 'h' || su === 'd' ? 'red' : ''}" data-cga="suit" data-v="${su}">${SUIT[su]}</button>`)); btns.push('<button class="btn btn-ghost" data-cga="cancelQ">✕</button>'); }
+        else {
+          if (y.canTake) btns.push(`<button class="btn btn-red" data-cga="take">Взять ${g.pending.n}</button>`);
+          if (y.myTurn && !y.canTake && !y.playable.length && !y.canPass) btns.push(`<button class="btn btn-blue" data-cga="draw">${g.cover ? 'Тянуть из колоды' : 'Взять карту'}</button>`);
+          if (y.canPass) btns.push('<button class="btn btn-gold" data-cga="pass">Пропустить</button>');
+        }
+      } else {
+        const cards = [...sel].map(k => y.hand.find(x => dkKey(x) === k)).filter(Boolean);
+        if (y.canBura) btns.push('<button class="btn btn-red" data-cga="bura">🔥 Бура!</button>');
+        if (y.canLead) btns.push(`<button class="btn btn-gold" data-cga="lead" ${cards.length ? '' : 'disabled'}>Ходить${cards.length ? ` (${cards.length})` : ''}</button>`);
+        if (y.respondK) {
+          const full = cards.length === y.respondK, can = full && bBeatsAll(y.beatTarget, cards, t);
+          btns.push(`<button class="btn btn-blue" data-cga="beat" ${can ? '' : 'disabled'}>Побить</button>`);
+          btns.push(`<button class="btn btn-dark" data-cga="give" ${full ? '' : 'disabled'}>Сбросить втёмную</button>`);
+          if (!full) btns.push(`<span class="muted dk-hint">Выберите ${y.respondK - cards.length} ещё${y.canBeat ? '' : ' · побить нечем'}</span>`);
+        }
+      }
+    }
+    set('#cgActions', btns.join(''));
+    clearTimeout(S.cgTick);
+    if ((live && (g.deadline || g.nextRoundAt)) || st.nextAt) S.cgTick = setTimeout(() => { if (S.view === 'cg') renderCg(); }, 1000);
+  }
+
   // ───────── Восстановление пароля ─────────
   function recoveryModal(code) {
     const m = modal(`${head('🔑 Код восстановления')}
@@ -1093,7 +1308,7 @@
       <p class="muted" style="margin-top:-6px">${d.wrong ? '<span style="color:#ff6b7d">Неверный пароль.</span> ' : ''}Это приватная комната. Введите пароль.</p>
       <div class="field"><input class="input" id="pPass" type="password" maxlength="24"></div>
       <div class="foot"><button class="btn btn-ghost" data-close>Отмена</button><button class="btn btn-gold" id="pGo">Войти</button></div>`);
-    const go2 = () => { send(d.game === 'durak' ? 'dkJoin' : 'joinRoom', { id: d.id, password: m.querySelector('#pPass').value }); closeModal(); };
+    const go2 = () => { send(d.game === 'durak' ? 'dkJoin' : d.game === '108' || d.game === 'bura' ? 'cgJoin' : 'joinRoom', { id: d.id, password: m.querySelector('#pPass').value }); closeModal(); };
     m.querySelector('#pGo').onclick = go2; m.querySelector('#pPass').focus();
     m.addEventListener('keydown', e => { if (e.key === 'Enter') go2(); });
   }
@@ -1376,6 +1591,11 @@
       const g = e.target.closest('[data-go]'); if (g) { go(g.dataset.go); if (g.closest('.user')) e.stopPropagation(); }
       const cp = e.target.closest('[data-copy]');
       if (cp) { const v = cp.dataset.copy; (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => toast('Скопировано'), () => { prompt('Скопируйте ссылку:', v); }); }
+      const cgr = e.target.closest('[data-cgroom]');
+      if (cgr) { closeModal(); if (cgr.dataset.cgroom === S.cg) go('cg'); else send('cgJoin', { id: cgr.dataset.cgroom }); }
+      const cgc = e.target.closest('[data-cgc]'); if (cgc) cgCardTap(cgc.dataset.cgc);
+      const cga = e.target.closest('[data-cga]'); if (cga && !cga.disabled) cgActionTap(cga.dataset.cga, cga.dataset.v);
+      const cgs = e.target.closest('[data-cgsit]'); if (cgs) send('cgSit', { seat: +cgs.dataset.cgsit });
       const dkc = e.target.closest('[data-dkroom]');
       if (dkc) { closeModal(); if (dkc.dataset.dkroom === S.dk) go('durak'); else send('dkJoin', { id: dkc.dataset.dkroom }); }
       const dkCard = e.target.closest('[data-dkc]'); if (dkCard) dkCardTap(dkCard.dataset.dkc);
@@ -1426,6 +1646,24 @@
     $('#createBtn').onclick = $('#heroCreate').onclick = () => createRoomModal();
     $('#quickBtn').onclick = $('#heroQuick').onclick = () => send('quick');
     $('#durakBtn').onclick = $('#heroDurak').onclick = () => durakCreateModal();
+    $('#g108Btn').onclick = $('#hero108').onclick = () => cgCreateModal('108');
+    $('#buraBtn').onclick = $('#heroBura').onclick = () => cgCreateModal('bura');
+    $('#cgLeave').onclick = () => {
+      const st = S.cgs, inGame = st && st.game && !st.game.over && st.you && !st.you.out;
+      if (inGame && !confirm('Идёт партия. Если выйти сейчас — вы проиграете ставку. Выйти?')) return;
+      send('cgLeave');
+    };
+    $('#cgInvite').onclick = () => { const url = `${baseUrl()}/?g=${S.cg}`; (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast('Ссылка на стол скопирована — отправьте друзьям'), () => prompt('Скопируйте ссылку:', url)); };
+    $('#cgSitBtn').onclick = () => send('cgSit', {});
+    $('#cgStandBtn').onclick = () => send('cgStand');
+    $('#cgRulesBtn').onclick = () => cgRules(S.cgs && S.cgs.type);
+    $('#cgBotsBtn').onclick = () => {
+      const m = modal(`${head('🤖 Боты')}
+        <div class="grid2"><div class="field"><label>Сколько</label><select class="select" id="cbN">${[1, 2, 3, 4, 5].map(v => `<option>${v}</option>`).join('')}</select></div></div>
+        <div class="foot"><button class="btn btn-ghost" id="cbRm">Убрать всех ботов</button><button class="btn btn-gold" id="cbAdd">Добавить</button></div>`);
+      m.querySelector('#cbAdd').onclick = () => { send('cgBots', { action: 'add', count: +m.querySelector('#cbN').value }); closeModal(); };
+      m.querySelector('#cbRm').onclick = () => { send('cgBots', { action: 'removeAll' }); closeModal(); };
+    };
     $('#dkLeave').onclick = () => {
       const st = S.dks, inGame = st && st.game && !st.game.over && st.mySeat >= 0 && st.seats[st.mySeat] && st.seats[st.mySeat].inGame && !st.seats[st.mySeat].out;
       if (inGame && !confirm('Идёт партия. Если выйти сейчас — вы проиграете ставку. Выйти?')) return;
